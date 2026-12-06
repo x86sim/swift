@@ -1,0 +1,63 @@
+# x86Sim's swift-frontend: builds this branch's compiler for Linux x86_64 (utils/x86sim/build-frontend.sh) and
+# publishes it as a release, swift-frontend-<version>-x86_64-linux.tar.xz plus its .sha256. x86Sim's `dev setup`
+# downloads that file, pinned by version and SHA-256 (tools/dev/pins.toml [swift_frontend] in x86sim/x86sim).
+name: x86Sim swift-frontend
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "x86Sim build number of this release (release tag swift-<version>-x86sim<build>)"
+        required: true
+        default: "1"
+
+permissions:
+  contents: write
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: swift
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /usr/local/graalvm /usr/local/share/powershell /usr/share/swift
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h /
+      - name: Packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends clang lld cmake ninja-build git python3 python3-setuptools \
+            pkg-config uuid-dev libedit-dev libncurses-dev libsqlite3-dev libxml2-dev libcurl4-openssl-dev libicu-dev \
+            libpython3-dev rsync tzdata unzip xz-utils
+      - name: swift.org toolchain of the same release
+        run: |
+          tag=$(cat swift/utils/x86sim/RELEASE); v=${tag#swift-}; v=${v%-RELEASE}
+          mkdir -p host
+          curl -fsSL --retry 3 "https://download.swift.org/swift-$v-release/ubuntu2404/$tag/$tag-ubuntu24.04.tar.gz" \
+            | tar -xz --strip-components=1 -C host
+          echo "$PWD/host/usr/bin" >> "$GITHUB_PATH"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Build
+        run: BUILD=${{ inputs.build }} swift/utils/x86sim/build-frontend.sh out
+      - name: Package
+        run: |
+          f=swift-frontend-$VERSION-x86_64-linux.tar.xz
+          tar -C out -cf - swift-frontend VERSION LICENSE | xz -T0 -9 > "$f"
+          sha256sum "$f" | tee "$f.sha256"
+          echo "ASSET=$f" >> "$GITHUB_ENV"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=swift-$VERSION-x86sim${{ inputs.build }}
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
+            --notes "swift.org's swift-frontend $VERSION with x86Sim's commits on branch x86sim, for Linux x86_64 (runs with swift.org's $VERSION toolchain). Built by this workflow from $GITHUB_SHA." \
+            "$ASSET" "$ASSET.sha256"
+      - name: Logs on failure
+        if: failure()
+        run: tail -n 80 *.log || true
