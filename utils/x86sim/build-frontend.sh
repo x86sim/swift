@@ -39,14 +39,17 @@ for r in llvm-project swift-syntax swift-experimental-string-processing swift-co
 done
 
 # build-script configures LLVM (clang, the targets an iOS / macOS / Linux compiler needs, no tests) and Swift (its Swift
-# parts with the host swiftc; no runtime, no tests) as swift.org's Linux release does
+# parts with the host swiftc; no runtime, no tests) as swift.org's Linux release does. That includes no zstd, whatever
+# this machine has: the frontend compresses the diagnostics it caches with zstd when LLVM has it, and the toolchain's
+# lib_InternalSwiftScan.so, which Swift Build replays cached compile jobs through, reads them with zlib only
 B=$WORK/build/fe
 step "configure"
 (cd "$WORK" && swift/utils/build-script --skip-build --release --no-assertions --build-subdir=fe \
 	--llvm-targets-to-build "X86;ARM;AArch64" --bootstrapping=hosttools --skip-early-swift-driver \
 	--skip-build-benchmarks --swift-include-tests=0 --llvm-include-tests=0 \
 	--use-linker=lld --jobs "$JOBS" \
-	--llvm-cmake-options=-DLLVM_PARALLEL_LINK_JOBS=1 --swift-cmake-options=-DSWIFT_PARALLEL_LINK_JOBS=1) \
+	--llvm-cmake-options=-DLLVM_PARALLEL_LINK_JOBS=1 --llvm-cmake-options=-DLLVM_ENABLE_ZSTD=OFF \
+	--swift-cmake-options=-DSWIFT_PARALLEL_LINK_JOBS=1) \
 	> "$WORK/configure.log" 2>&1 || { tail -40 "$WORK/configure.log"; exit 1; }
 SB=$B/swift-linux-x86_64
 # only what swift-frontend links from the LLVM and cmark trees
