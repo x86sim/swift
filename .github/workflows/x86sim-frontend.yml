@@ -38,8 +38,11 @@ jobs:
         run: |
           tag=$(cat swift/utils/x86sim/RELEASE); v=${tag#swift-}; v=${v%-RELEASE}
           mkdir -p host
-          curl -fsSL --retry 3 "https://download.swift.org/swift-$v-release/ubuntu2404/$tag/$tag-ubuntu24.04.tar.gz" \
-            | tar -xz --strip-components=1 -C host
+          curl -fsSL --retry 3 -o host.tar.gz "https://download.swift.org/swift-$v-release/ubuntu2404/$tag/$tag-ubuntu24.04.tar.gz"
+          # checked before anything of it runs; a new RELEASE needs its own checksum here
+          echo "d43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6  host.tar.gz" | sha256sum -c
+          tar -xzf host.tar.gz --strip-components=1 -C host
+          rm host.tar.gz
           echo "$PWD/host/usr/bin" >> "$GITHUB_PATH"
           echo "VERSION=$v" >> "$GITHUB_ENV"
       - name: Build
